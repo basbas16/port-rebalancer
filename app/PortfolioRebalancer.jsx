@@ -2,7 +2,7 @@ import React, { useState, useMemo } from "react";
 
 /**
  * Portfolio Rebalancer
- * Phase 3: Holdings Table & Row Management
+ * Phase 4: Summary Metric Bar
  */
 
 // Theme Constants
@@ -69,9 +69,16 @@ const PortfolioRebalancer = () => {
     const totalPnLPct = totalCostBasis !== 0 ? (totalPnL / totalCostBasis) * 100 : 0;
     const totalTargetPct = baseCalculations.reduce((acc, h) => acc + h.targetPct, 0);
 
+    let largestDrift = { ticker: "None", value: 0 };
+
     const enhancedHoldings = baseCalculations.map((h) => {
       const currentWeight = totalPortfolioValue !== 0 ? (h.marketValue / totalPortfolioValue) * 100 : 0;
       const drift = currentWeight - h.targetPct;
+      
+      if (Math.abs(drift) > Math.abs(largestDrift.value)) {
+        largestDrift = { ticker: h.ticker, value: drift };
+      }
+
       let action = "HOLD";
       if (drift < -2) action = "BUY";
       else if (drift > 2) action = "SELL";
@@ -87,6 +94,7 @@ const PortfolioRebalancer = () => {
         totalPnL,
         totalPnLPct,
         totalTargetPct,
+        largestDrift,
         isTargetValid: Math.abs(totalTargetPct - 100) < 0.01,
       },
     };
@@ -135,6 +143,40 @@ const PortfolioRebalancer = () => {
           h1 { font-size: 1.25rem; font-weight: 600; margin-bottom: 2rem; }
           .mono { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
 
+          /* Summary Bar */
+          .summary-bar {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 1rem;
+            margin-bottom: 2rem;
+          }
+
+          .metric-card {
+            background: var(--charcoal-card);
+            border: 1px solid var(--border);
+            padding: 1.25rem;
+          }
+
+          .metric-label {
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            margin-bottom: 0.5rem;
+            display: block;
+          }
+
+          .metric-value {
+            font-size: 1.25rem;
+            font-weight: 500;
+          }
+
+          .metric-sub {
+            font-size: 0.75rem;
+            margin-top: 0.25rem;
+          }
+
+          /* Table Styles */
           .table-container {
             background: var(--charcoal-card);
             border: 1px solid var(--border);
@@ -218,6 +260,47 @@ const PortfolioRebalancer = () => {
             <span>Target allocation sum is {summary.totalTargetPct.toFixed(2)}%. It must equal 100.00% for accurate rebalancing.</span>
           </div>
         )}
+
+        <section className="summary-bar">
+          <div className="metric-card">
+            <span className="metric-label">Total Portfolio Value</span>
+            <div className="metric-value mono">
+              ${summary.totalPortfolioValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+            {!summary.isTargetValid && (
+              <div className="metric-sub" style={{ color: "var(--coral-accent)" }}>
+                Allocation Error: {summary.totalTargetPct.toFixed(1)}%
+              </div>
+            )}
+          </div>
+
+          <div className="metric-card">
+            <span className="metric-label">Total Cost Basis</span>
+            <div className="metric-value mono">
+              ${summary.totalCostBasis.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+          </div>
+
+          <div className="metric-card">
+            <span className="metric-label">Unrealized P&L</span>
+            <div className="metric-value mono" style={{ color: summary.totalPnL >= 0 ? "var(--teal-accent)" : "var(--coral-accent)" }}>
+              {summary.totalPnL >= 0 ? "+" : ""}${Math.abs(summary.totalPnL).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </div>
+            <div className="metric-sub mono" style={{ color: summary.totalPnL >= 0 ? "var(--teal-accent)" : "var(--coral-accent)" }}>
+              {summary.totalPnLPct.toFixed(2)}%
+            </div>
+          </div>
+
+          <div className="metric-card">
+            <span className="metric-label">Largest Drift</span>
+            <div className="metric-value mono" style={{ color: getDriftColor(summary.largestDrift.value) }}>
+              {summary.largestDrift.ticker}
+            </div>
+            <div className="metric-sub mono" style={{ color: getDriftColor(summary.largestDrift.value) }}>
+              {summary.largestDrift.value > 0 ? "+" : ""}{summary.largestDrift.value.toFixed(2)}%
+            </div>
+          </div>
+        </section>
 
         <div className="table-container">
           <table>
