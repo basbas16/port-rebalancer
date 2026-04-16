@@ -51,12 +51,12 @@
 
 ## Phase 5 · Rebalance Panel
 
-- [ ] Toggle between "cash injection" and "sell to rebalance" modes
-- [ ] Cash injection input field (shown in injection mode)
-- [ ] Calculate suggested BUY/SELL units per holding to hit target %
-- [ ] Render rebalance action table: Ticker | Action | Suggested Units | Est. Cost
-- [ ] Show running total: cash needed or cash freed
-- [ ] Execute all button — apply suggested units to holdings state
+- [x] Toggle between "cash injection" and "sell to rebalance" modes
+- [x] Cash injection input field (shown in injection mode)
+- [x] Calculate suggested BUY/SELL units per holding to hit target %
+- [x] Render rebalance action table: Ticker | Action | Suggested Units | Est. Cost
+- [x] Show running total: cash needed or cash freed
+- [x] Execute all button — apply suggested units to holdings state
 
 ---
 

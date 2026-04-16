@@ -2,7 +2,7 @@ import React, { useState, useMemo } from "react";
 
 /**
  * Portfolio Rebalancer
- * Phase 4: Summary Metric Bar
+ * Phase 5: Rebalance UI & Execution
  */
 
 // Theme Constants
@@ -27,6 +27,10 @@ const INITIAL_HOLDINGS = [
 
 const PortfolioRebalancer = () => {
   const [holdings, setHoldings] = useState(INITIAL_HOLDINGS);
+  
+  // Phase 5 State
+  const [rebalanceMode, setRebalanceMode] = useState("injection"); // "injection" or "sell"
+  const [cashAmount, setCashAmount] = useState(0);
 
   // --- Handlers ---
   const updateHolding = (id, field, value) => {
@@ -53,6 +57,17 @@ const PortfolioRebalancer = () => {
     setHoldings((prev) => prev.filter((h) => h.id !== id));
   };
 
+  const executeRebalance = (recommendations) => {
+    setHoldings(prev => prev.map(h => {
+      const rec = recommendations.find(r => r.id === h.id);
+      if (rec) {
+        return { ...h, units: h.units + rec.suggestedUnits };
+      }
+      return h;
+    }));
+    setCashAmount(0);
+  };
+
   // --- Calculations ---
   const processedData = useMemo(() => {
     const baseCalculations = holdings.map((h) => {
@@ -70,24 +85,41 @@ const PortfolioRebalancer = () => {
     const totalTargetPct = baseCalculations.reduce((acc, h) => acc + h.targetPct, 0);
 
     let largestDrift = { ticker: "None", value: 0 };
-
     const enhancedHoldings = baseCalculations.map((h) => {
       const currentWeight = totalPortfolioValue !== 0 ? (h.marketValue / totalPortfolioValue) * 100 : 0;
       const drift = currentWeight - h.targetPct;
-      
       if (Math.abs(drift) > Math.abs(largestDrift.value)) {
         largestDrift = { ticker: h.ticker, value: drift };
       }
-
       let action = "HOLD";
       if (drift < -2) action = "BUY";
       else if (drift > 2) action = "SELL";
-
       return { ...h, currentWeight, drift, action };
     });
 
+    const newTotalValue = rebalanceMode === "injection" 
+      ? totalPortfolioValue + (parseFloat(cashAmount) || 0)
+      : totalPortfolioValue;
+
+    const rebalanceActions = enhancedHoldings.map(h => {
+      const targetValue = newTotalValue * (h.targetPct / 100);
+      const diffDollars = targetValue - h.marketValue;
+      const suggestedUnits = h.price > 0 ? diffDollars / h.price : 0;
+      return {
+        id: h.id,
+        ticker: h.ticker,
+        diffDollars,
+        suggestedUnits,
+        type: diffDollars > 0 ? "BUY" : "SELL"
+      };
+    });
+
+    const totalBuy = rebalanceActions.filter(a => a.type === "BUY").reduce((acc, a) => acc + a.diffDollars, 0);
+    const totalSell = rebalanceActions.filter(a => a.type === "SELL").reduce((acc, a) => acc + Math.abs(a.diffDollars), 0);
+
     return {
       holdings: enhancedHoldings,
+      rebalanceActions,
       summary: {
         totalPortfolioValue,
         totalCostBasis,
@@ -95,17 +127,19 @@ const PortfolioRebalancer = () => {
         totalPnLPct,
         totalTargetPct,
         largestDrift,
+        totalBuy,
+        totalSell,
         isTargetValid: Math.abs(totalTargetPct - 100) < 0.01,
       },
     };
-  }, [holdings]);
+  }, [holdings, rebalanceMode, cashAmount]);
 
-  const { holdings: enrichedHoldings, summary } = processedData;
+  const { holdings: enrichedHoldings, rebalanceActions, summary } = processedData;
 
   const getDriftColor = (drift) => {
     const absDrift = Math.abs(drift);
     if (absDrift <= 2) return THEME.tealAccent;
-    if (absDrift <= 5) return "#FFB86C"; // Amber
+    if (absDrift <= 5) return "#FFB86C";
     return THEME.coralAccent;
   };
 
@@ -114,7 +148,6 @@ const PortfolioRebalancer = () => {
       <style>
         {`
           @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap');
-
           :root {
             --navy-bg: ${THEME.navyBg};
             --charcoal-card: ${THEME.charcoalCard};
@@ -124,91 +157,25 @@ const PortfolioRebalancer = () => {
             --text-main: ${THEME.textMain};
             --text-muted: ${THEME.textMuted};
           }
-
-          body {
-            margin: 0;
-            padding: 0;
-            background-color: var(--navy-bg);
-            color: var(--text-main);
-            font-family: 'Inter', -apple-system, sans-serif;
-            -webkit-font-smoothing: antialiased;
-          }
-
-          .app-container {
-            max-width: 1400px;
-            margin: 0 auto;
-            padding: 2rem;
-          }
-
+          body { margin: 0; padding: 0; background-color: var(--navy-bg); color: var(--text-main); font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; }
+          .app-container { max-width: 1400px; margin: 0 auto; padding: 2rem; }
           h1 { font-size: 1.25rem; font-weight: 600; margin-bottom: 2rem; }
           .mono { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
 
-          /* Summary Bar */
-          .summary-bar {
-            display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 1rem;
-            margin-bottom: 2rem;
-          }
+          /* Layout */
+          .summary-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 2rem; }
+          .metric-card { background: var(--charcoal-card); border: 1px solid var(--border); padding: 1.25rem; }
+          .metric-label { font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); margin-bottom: 0.5rem; display: block; }
+          .metric-value { font-size: 1.25rem; font-weight: 500; }
+          .metric-sub { font-size: 0.75rem; margin-top: 0.25rem; }
 
-          .metric-card {
-            background: var(--charcoal-card);
-            border: 1px solid var(--border);
-            padding: 1.25rem;
-          }
-
-          .metric-label {
-            font-size: 0.65rem;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: var(--text-muted);
-            margin-bottom: 0.5rem;
-            display: block;
-          }
-
-          .metric-value {
-            font-size: 1.25rem;
-            font-weight: 500;
-          }
-
-          .metric-sub {
-            font-size: 0.75rem;
-            margin-top: 0.25rem;
-          }
-
-          /* Table Styles */
-          .table-container {
-            background: var(--charcoal-card);
-            border: 1px solid var(--border);
-            overflow-x: auto;
-          }
-
+          .table-container { background: var(--charcoal-card); border: 1px solid var(--border); overflow-x: auto; margin-bottom: 3rem; }
           table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
-          th {
-            text-align: left;
-            padding: 0.75rem 1rem;
-            color: var(--text-muted);
-            font-weight: 500;
-            border-bottom: 1px solid var(--border);
-            text-transform: uppercase;
-            font-size: 0.65rem;
-            letter-spacing: 0.05em;
-          }
+          th { text-align: left; padding: 0.75rem 1rem; color: var(--text-muted); border-bottom: 1px solid var(--border); text-transform: uppercase; font-size: 0.65rem; }
           td { padding: 0.5rem 1rem; border-bottom: 1px solid var(--border); height: 44px; }
           tr:hover td { background: rgba(255, 255, 255, 0.02); }
 
-          .editable-cell input {
-            width: 100%;
-            background: transparent;
-            border: 1px solid transparent;
-            color: white;
-            font-family: inherit;
-            font-size: inherit;
-            padding: 4px;
-            margin: -4px;
-            outline: none;
-            transition: border-color 0.2s;
-          }
+          .editable-cell input { width: 100%; background: transparent; border: 1px solid transparent; color: white; font-family: inherit; font-size: inherit; padding: 4px; outline: none; }
           .editable-cell input:focus { border-color: var(--teal-accent); background: rgba(0, 229, 204, 0.05); }
 
           .target-cell { width: 110px; }
@@ -220,85 +187,61 @@ const PortfolioRebalancer = () => {
           .badge-sell { background: rgba(255, 107, 107, 0.15); color: var(--coral-accent); }
           .badge-hold { background: rgba(139, 148, 158, 0.15); color: var(--text-muted); }
 
-          .btn-add {
-            background: transparent;
-            border: 1px dashed var(--border);
-            color: var(--text-muted);
-            width: 100%;
-            padding: 0.75rem;
-            cursor: pointer;
-            margin-top: 1rem;
-            font-size: 0.8rem;
-          }
-          .btn-add:hover { border-color: var(--text-muted); color: var(--text-main); }
-
+          .btn-add { background: transparent; border: 1px dashed var(--border); color: var(--text-muted); width: 100%; padding: 0.75rem; cursor: pointer; font-size: 0.8rem; }
           .btn-delete { background: transparent; border: none; color: var(--text-muted); cursor: pointer; font-size: 1.1rem; }
-          .btn-delete:hover { color: var(--coral-accent); }
 
-          .warning-banner {
-            background: rgba(255, 107, 107, 0.1);
-            color: var(--coral-accent);
-            padding: 0.75rem 1rem;
-            margin-bottom: 1rem;
-            border: 1px solid rgba(255, 107, 107, 0.2);
-            font-size: 0.85rem;
-            display: flex;
-            align-items: center;
-            gap: 0.5rem;
-          }
+          /* Rebalance Panel */
+          .rebalance-section { display: grid; grid-template-columns: 350px 1fr; gap: 2rem; }
+          .rebalance-controls { background: var(--charcoal-card); border: 1px solid var(--border); padding: 1.5rem; display: flex; flex-direction: column; gap: 1.5rem; }
+          .rebalance-table-wrap { background: var(--charcoal-card); border: 1px solid var(--border); }
+          
+          .toggle-group { display: flex; background: var(--navy-bg); padding: 4px; border-radius: 4px; }
+          .toggle-btn { flex: 1; background: transparent; border: none; color: var(--text-muted); padding: 8px; cursor: pointer; font-size: 0.7rem; font-weight: 600; }
+          .toggle-btn.active { background: var(--charcoal-card); color: var(--teal-accent); border-radius: 2px; }
+
+          .cash-input-wrap label { font-size: 0.65rem; color: var(--text-muted); display: block; margin-bottom: 0.5rem; text-transform: uppercase; }
+          .cash-input-field { background: var(--navy-bg); border: 1px solid var(--border); color: white; padding: 10px; border-radius: 4px; width: 100%; outline: none; font-size: 1rem; box-sizing: border-box; }
+          
+          .flow-summary { margin: 1rem 0; padding-top: 1rem; border-top: 1px solid var(--border); }
+          .flow-row { display: flex; justify-content: space-between; font-size: 0.8rem; margin-bottom: 0.5rem; }
+          
+          .execute-btn { background: var(--teal-accent); color: var(--navy-bg); border: none; padding: 12px; font-weight: 700; cursor: pointer; border-radius: 2px; width: 100%; margin-top: auto; }
+          .execute-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+          .warning-banner { background: rgba(255, 107, 107, 0.1); color: var(--coral-accent); padding: 0.75rem 1rem; margin-bottom: 1.5rem; border: 1px solid rgba(255, 107, 107, 0.2); font-size: 0.8rem; display: flex; gap: 0.5rem; }
         `}
       </style>
 
-      <header>
-        <h1>Portfolio Rebalancer</h1>
-      </header>
+      <header><h1>Portfolio Rebalancer</h1></header>
 
       <main>
         {!summary.isTargetValid && (
           <div className="warning-banner">
             <span>⚠️</span>
-            <span>Target allocation sum is {summary.totalTargetPct.toFixed(2)}%. It must equal 100.00% for accurate rebalancing.</span>
+            <span>Target allocation sum is {summary.totalTargetPct.toFixed(2)}%. Rebalancing disabled until sum is 100.00%.</span>
           </div>
         )}
 
         <section className="summary-bar">
           <div className="metric-card">
             <span className="metric-label">Total Portfolio Value</span>
-            <div className="metric-value mono">
-              ${summary.totalPortfolioValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
-            {!summary.isTargetValid && (
-              <div className="metric-sub" style={{ color: "var(--coral-accent)" }}>
-                Allocation Error: {summary.totalTargetPct.toFixed(1)}%
-              </div>
-            )}
+            <div className="metric-value mono">${summary.totalPortfolioValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
           </div>
-
           <div className="metric-card">
             <span className="metric-label">Total Cost Basis</span>
-            <div className="metric-value mono">
-              ${summary.totalCostBasis.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-            </div>
+            <div className="metric-value mono">${summary.totalCostBasis.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
           </div>
-
           <div className="metric-card">
             <span className="metric-label">Unrealized P&L</span>
             <div className="metric-value mono" style={{ color: summary.totalPnL >= 0 ? "var(--teal-accent)" : "var(--coral-accent)" }}>
-              {summary.totalPnL >= 0 ? "+" : ""}${Math.abs(summary.totalPnL).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {summary.totalPnL >= 0 ? "+" : ""}${Math.abs(summary.totalPnL).toLocaleString(undefined, { minimumFractionDigits: 2 })}
             </div>
-            <div className="metric-sub mono" style={{ color: summary.totalPnL >= 0 ? "var(--teal-accent)" : "var(--coral-accent)" }}>
-              {summary.totalPnLPct.toFixed(2)}%
-            </div>
+            <div className="metric-sub mono">{summary.totalPnLPct.toFixed(2)}%</div>
           </div>
-
           <div className="metric-card">
             <span className="metric-label">Largest Drift</span>
-            <div className="metric-value mono" style={{ color: getDriftColor(summary.largestDrift.value) }}>
-              {summary.largestDrift.ticker}
-            </div>
-            <div className="metric-sub mono" style={{ color: getDriftColor(summary.largestDrift.value) }}>
-              {summary.largestDrift.value > 0 ? "+" : ""}{summary.largestDrift.value.toFixed(2)}%
-            </div>
+            <div className="metric-value mono" style={{ color: getDriftColor(summary.largestDrift.value) }}>{summary.largestDrift.ticker}</div>
+            <div className="metric-sub mono">{summary.largestDrift.value > 0 ? "+" : ""}{summary.largestDrift.value.toFixed(2)}%</div>
           </div>
         </section>
 
@@ -306,66 +249,89 @@ const PortfolioRebalancer = () => {
           <table>
             <thead>
               <tr>
-                <th>Ticker</th>
-                <th>Units</th>
-                <th>Price</th>
-                <th>Avg Cost</th>
-                <th>Market Value</th>
-                <th>Cost Basis</th>
-                <th>P&L $</th>
-                <th>P&L %</th>
-                <th>Current %</th>
-                <th className="target-cell">Target %</th>
-                <th>Drift</th>
-                <th>Action</th>
-                <th></th>
+                <th>Ticker</th><th>Units</th><th>Price</th><th>Avg Cost</th><th>Market Value</th><th>Cost Basis</th><th>P&L $</th><th>P&L %</th><th>Weight %</th><th className="target-cell">Target %</th><th>Drift</th><th>Action</th><th></th>
               </tr>
             </thead>
             <tbody>
               {enrichedHoldings.map((h) => (
                 <tr key={h.id}>
-                  <td className="editable-cell">
-                    <input type="text" value={h.ticker} onChange={(e) => updateHolding(h.id, "ticker", e.target.value)} />
-                  </td>
-                  <td className="editable-cell mono">
-                    <input type="number" value={h.units} onChange={(e) => updateHolding(h.id, "units", e.target.value)} />
-                  </td>
-                  <td className="editable-cell mono">
-                    <input type="number" value={h.price} onChange={(e) => updateHolding(h.id, "price", e.target.value)} />
-                  </td>
-                  <td className="editable-cell mono">
-                    <input type="number" value={h.avgCost} onChange={(e) => updateHolding(h.id, "avgCost", e.target.value)} />
-                  </td>
+                  <td className="editable-cell"><input type="text" value={h.ticker} onChange={(e) => updateHolding(h.id, "ticker", e.target.value)} /></td>
+                  <td className="editable-cell mono"><input type="number" value={h.units} onChange={(e) => updateHolding(h.id, "units", e.target.value)} /></td>
+                  <td className="editable-cell mono"><input type="number" value={h.price} onChange={(e) => updateHolding(h.id, "price", e.target.value)} /></td>
+                  <td className="editable-cell mono"><input type="number" value={h.avgCost} onChange={(e) => updateHolding(h.id, "avgCost", e.target.value)} /></td>
                   <td className="mono">${h.marketValue.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                   <td className="mono">${h.costBasis.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                  <td className="mono" style={{ color: h.pnl >= 0 ? "var(--teal-accent)" : "var(--coral-accent)" }}>
-                    {h.pnl >= 0 ? "+" : ""}{h.pnl.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </td>
-                  <td className="mono" style={{ color: h.pnl >= 0 ? "var(--teal-accent)" : "var(--coral-accent)" }}>
-                    {h.pnlPct.toFixed(2)}%
-                  </td>
+                  <td className="mono" style={{ color: h.pnl >= 0 ? "var(--teal-accent)" : "var(--coral-accent)" }}>{h.pnl >= 0 ? "+" : ""}${Math.abs(h.pnl).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                  <td className="mono">{h.pnlPct.toFixed(2)}%</td>
                   <td className="mono">{h.currentWeight.toFixed(2)}%</td>
                   <td className="editable-cell target-cell mono">
                     <input type="number" value={h.targetPct} onChange={(e) => updateHolding(h.id, "targetPct", e.target.value)} />
-                    <div className="allocation-bar-bg">
-                      <div className="allocation-bar-fill" style={{ width: `${Math.min(h.targetPct, 100)}%` }}></div>
-                    </div>
+                    <div className="allocation-bar-bg"><div className="allocation-bar-fill" style={{ width: `${Math.min(h.targetPct, 100)}%` }}></div></div>
                   </td>
-                  <td className="mono" style={{ color: getDriftColor(h.drift) }}>
-                    {h.drift > 0 ? "+" : ""}{h.drift.toFixed(2)}%
-                  </td>
-                  <td>
-                    <span className={`badge badge-${h.action.toLowerCase()}`}>{h.action}</span>
-                  </td>
-                  <td>
-                    <button className="btn-delete" onClick={() => deleteHolding(h.id)}>✕</button>
-                  </td>
+                  <td className="mono" style={{ color: getDriftColor(h.drift) }}>{h.drift > 0 ? "+" : ""}{h.drift.toFixed(2)}%</td>
+                  <td><span className={`badge badge-${h.action.toLowerCase()}`}>{h.action}</span></td>
+                  <td><button className="btn-delete" onClick={() => deleteHolding(h.id)}>✕</button></td>
                 </tr>
               ))}
             </tbody>
           </table>
+          <button className="btn-add" onClick={addHolding}>+ ADD HOLDING</button>
         </div>
-        <button className="btn-add" onClick={addHolding}>+ Add New Holding</button>
+
+        <section className="rebalance-section">
+          <aside className="rebalance-controls">
+            <div>
+              <span className="metric-label">Rebalance Mode</span>
+              <div className="toggle-group">
+                <button className={`toggle-btn ${rebalanceMode === 'injection' ? 'active' : ''}`} onClick={() => setRebalanceMode('injection')}>INJECTION</button>
+                <button className={`toggle-btn ${rebalanceMode === 'sell' ? 'active' : ''}`} onClick={() => setRebalanceMode('sell')}>SELL-ALL</button>
+              </div>
+            </div>
+
+            {rebalanceMode === 'injection' && (
+              <div className="cash-input-wrap">
+                <label>Additional Cash ($)</label>
+                <input type="number" className="cash-input-field mono" value={cashAmount} onChange={(e) => setCashAmount(e.target.value)} />
+              </div>
+            )}
+
+            <div className="flow-summary">
+              <div className="flow-row"><span>Total Buy Orders:</span><span className="mono" style={{ color: 'var(--teal-accent)' }}>${summary.totalBuy.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span></div>
+              <div className="flow-row"><span>Total Sell Orders:</span><span className="mono" style={{ color: 'var(--coral-accent)' }}>${summary.totalSell.toLocaleString(undefined, { minimumFractionDigits: 2 })}</span></div>
+              <div className="flow-row" style={{ fontWeight: 600, marginTop: '0.5rem', borderTop: '1px solid var(--border)', paddingTop: '0.5rem' }}>
+                <span>{summary.totalBuy >= summary.totalSell ? 'Net Cash Needed:' : 'Net Cash Freed:'}</span>
+                <span className="mono">${Math.abs(summary.totalBuy - summary.totalSell).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
+              </div>
+            </div>
+
+            <button className="execute-btn" disabled={!summary.isTargetValid || rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.001).length === 0} onClick={() => executeRebalance(rebalanceActions)}>
+              EXECUTE REBALANCE
+            </button>
+          </aside>
+
+          <div className="rebalance-table-wrap">
+            <table>
+              <thead>
+                <tr><th>Ticker</th><th>Action</th><th>Suggested Units</th><th>Est. Amount</th></tr>
+              </thead>
+              <tbody>
+                {rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.001).map(action => (
+                  <tr key={action.id}>
+                    <td>{action.ticker}</td>
+                    <td><span className={`badge badge-${action.type.toLowerCase()}`}>{action.type}</span></td>
+                    <td className="mono">{action.suggestedUnits > 0 ? "+" : ""}{action.suggestedUnits.toFixed(4)}</td>
+                    <td className="mono" style={{ color: action.type === 'BUY' ? 'var(--teal-accent)' : 'var(--coral-accent)' }}>
+                      {action.type === 'BUY' ? '-' : '+'}${Math.abs(action.diffDollars).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                ))}
+                {rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.001).length === 0 && (
+                  <tr><td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '3rem' }}>Portfolio is balanced.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </main>
     </div>
   );
