@@ -69,7 +69,16 @@
 - [x] Test edge case: units = 0 (new holding, price entered)
 
 ---
+## Phase 7 · Currency Unit Selector
 
+- [x] Define currency config list: { symbol, code, locale } for USD ($), THB (฿), JPY (¥), EUR (€) — extensible array
+- [x] Add useState for activeCurrency (default USD)
+- [x] Render currency selector in top toolbar — pill buttons or dropdown showing symbol + code
+- [x] Create formatCurrency(value, currency) helper using Intl.NumberFormat with correct locale and symbol
+- [x] Apply formatCurrency to all monetary display values: market value, cost basis, P&L, metric cards, rebalance est. cost
+- [x] Test JPY edge case — no decimal places (¥ uses integer amounts by convention)
+ 
+---
 ## Tag Legend
 
 | Tag | Meaning |

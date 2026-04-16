@@ -2,7 +2,7 @@ import React, { useState, useMemo } from "react";
 
 /**
  * Portfolio Rebalancer
- * Phase 6: Polish & QA
+ * Phase 7: Currency Unit Selector
  */
 
 // Theme Constants
@@ -17,6 +17,14 @@ const THEME = {
   amberAccent: "#FFB86C",
 };
 
+// Phase 7 Currency Config
+const CURRENCIES = {
+  USD: { code: 'USD', symbol: '$', locale: 'en-US' },
+  THB: { code: 'THB', symbol: '฿', locale: 'th-TH' },
+  JPY: { code: 'JPY', symbol: '¥', locale: 'ja-JP' },
+  EUR: { code: 'EUR', symbol: '€', locale: 'de-DE' },
+};
+
 // Sample Data
 const INITIAL_HOLDINGS = [
   { id: "1", ticker: "AAPL", units: 50, price: 175.0, avgCost: 150.0, targetPct: 25 },
@@ -29,9 +37,10 @@ const INITIAL_HOLDINGS = [
 const PortfolioRebalancer = () => {
   const [holdings, setHoldings] = useState(INITIAL_HOLDINGS);
   
-  // Phase 5 State
+  // State
   const [rebalanceMode, setRebalanceMode] = useState("injection");
   const [cashAmount, setCashAmount] = useState(0);
+  const [activeCurrency, setActiveCurrency] = useState(CURRENCIES.USD);
 
   // --- Handlers ---
   const updateHolding = (id, field, value) => {
@@ -62,7 +71,6 @@ const PortfolioRebalancer = () => {
     setHoldings(prev => prev.map(h => {
       const rec = recommendations.find(r => r.id === h.id);
       if (rec) {
-        // Correctly handle adding suggested units
         return { ...h, units: parseFloat((h.units + rec.suggestedUnits).toFixed(8)) };
       }
       return h;
@@ -145,7 +153,15 @@ const PortfolioRebalancer = () => {
     return THEME.coralAccent;
   };
 
-  const formatCurrency = (val) => val.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Phase 7 Formatter
+  const formatCurrency = (val) => {
+    return new Intl.NumberFormat(activeCurrency.locale, {
+      style: 'currency',
+      currency: activeCurrency.code,
+      minimumFractionDigits: activeCurrency.code === 'JPY' ? 0 : 2,
+      maximumFractionDigits: activeCurrency.code === 'JPY' ? 0 : 2,
+    }).format(val);
+  };
 
   return (
     <div className="app-container">
@@ -163,7 +179,15 @@ const PortfolioRebalancer = () => {
           }
           body { margin: 0; padding: 0; background-color: var(--navy-bg); color: var(--text-main); font-family: 'Inter', sans-serif; -webkit-font-smoothing: antialiased; }
           .app-container { max-width: 1400px; margin: 0 auto; padding: 2rem; }
-          h1 { font-size: 1.25rem; font-weight: 600; margin-bottom: 2rem; }
+          
+          .header-toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; }
+          h1 { font-size: 1.25rem; font-weight: 600; margin: 0; }
+          
+          .currency-selector { display: flex; background: var(--charcoal-card); padding: 4px; border-radius: 6px; border: 1px solid var(--border); }
+          .currency-btn { background: transparent; border: none; color: var(--text-muted); padding: 6px 12px; cursor: pointer; font-size: 0.75rem; font-weight: 600; border-radius: 4px; transition: all 0.2s; }
+          .currency-btn:hover { color: var(--text-main); }
+          .currency-btn.active { background: var(--border); color: var(--teal-accent); }
+
           .mono { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; }
 
           /* Layout */
@@ -218,7 +242,20 @@ const PortfolioRebalancer = () => {
         `}
       </style>
 
-      <header><h1>Portfolio Rebalancer</h1></header>
+      <header className="header-toolbar">
+        <h1>Portfolio Rebalancer</h1>
+        <div className="currency-selector">
+          {Object.values(CURRENCIES).map(curr => (
+            <button 
+              key={curr.code} 
+              className={`currency-btn ${activeCurrency.code === curr.code ? 'active' : ''}`}
+              onClick={() => setActiveCurrency(curr)}
+            >
+              {curr.symbol} {curr.code}
+            </button>
+          ))}
+        </div>
+      </header>
 
       <main>
         {!summary.isTargetValid && (
@@ -231,16 +268,16 @@ const PortfolioRebalancer = () => {
         <section className="summary-bar">
           <div className="metric-card">
             <span className="metric-label">Total Portfolio Value</span>
-            <div className="metric-value mono">${formatCurrency(summary.totalPortfolioValue)}</div>
+            <div className="metric-value mono">{formatCurrency(summary.totalPortfolioValue)}</div>
           </div>
           <div className="metric-card">
             <span className="metric-label">Total Cost Basis</span>
-            <div className="metric-value mono">${formatCurrency(summary.totalCostBasis)}</div>
+            <div className="metric-value mono">{formatCurrency(summary.totalCostBasis)}</div>
           </div>
           <div className="metric-card">
             <span className="metric-label">Unrealized P&L</span>
             <div className="metric-value mono" style={{ color: summary.totalPnL >= 0 ? "var(--teal-accent)" : "var(--coral-accent)" }}>
-              {summary.totalPnL >= 0 ? "+" : ""}${formatCurrency(Math.abs(summary.totalPnL))}
+              {summary.totalPnL >= 0 ? "+" : ""}{formatCurrency(Math.abs(summary.totalPnL))}
             </div>
             <div className="metric-sub mono" style={{ color: summary.totalPnL >= 0 ? "var(--teal-accent)" : "var(--coral-accent)" }}>{summary.totalPnLPct.toFixed(2)}%</div>
           </div>
@@ -255,7 +292,7 @@ const PortfolioRebalancer = () => {
           <table>
             <thead>
               <tr>
-                <th>Ticker</th><th>Units</th><th>Price</th><th>Avg Cost</th><th>Market Value</th><th>Cost Basis</th><th>P&L $</th><th>P&L %</th><th>Weight %</th><th className="target-cell">Target %</th><th>Drift</th><th>Action</th><th></th>
+                <th>Ticker</th><th>Units</th><th>Price</th><th>Avg Cost</th><th>Market Value</th><th>Cost Basis</th><th>P&L ($)</th><th>P&L %</th><th>Weight %</th><th className="target-cell">Target %</th><th>Drift</th><th>Action</th><th></th>
               </tr>
             </thead>
             <tbody>
@@ -265,9 +302,9 @@ const PortfolioRebalancer = () => {
                   <td className="editable-cell mono"><input type="number" step="any" value={h.units} onChange={(e) => updateHolding(h.id, "units", e.target.value)} /></td>
                   <td className="editable-cell mono"><input type="number" step="any" value={h.price} onChange={(e) => updateHolding(h.id, "price", e.target.value)} /></td>
                   <td className="editable-cell mono"><input type="number" step="any" value={h.avgCost} onChange={(e) => updateHolding(h.id, "avgCost", e.target.value)} /></td>
-                  <td className="mono">${formatCurrency(h.marketValue)}</td>
-                  <td className="mono">${formatCurrency(h.costBasis)}</td>
-                  <td className="mono" style={{ color: h.pnl >= 0 ? "var(--teal-accent)" : "var(--coral-accent)" }}>{h.pnl >= 0 ? "+" : ""}${formatCurrency(Math.abs(h.pnl))}</td>
+                  <td className="mono">{formatCurrency(h.marketValue)}</td>
+                  <td className="mono">{formatCurrency(h.costBasis)}</td>
+                  <td className="mono" style={{ color: h.pnl >= 0 ? "var(--teal-accent)" : "var(--coral-accent)" }}>{h.pnl >= 0 ? "+" : ""}{formatCurrency(Math.abs(h.pnl))}</td>
                   <td className="mono" style={{ color: h.pnl >= 0 ? "var(--teal-accent)" : "var(--coral-accent)" }}>{h.pnlPct.toFixed(2)}%</td>
                   <td className="mono">{h.currentWeight.toFixed(2)}%</td>
                   <td className="editable-cell target-cell mono">
@@ -296,17 +333,17 @@ const PortfolioRebalancer = () => {
 
             {rebalanceMode === 'injection' && (
               <div className="cash-input-wrap">
-                <label>Additional Cash ($)</label>
+                <label>Additional Cash ({activeCurrency.symbol})</label>
                 <input type="number" step="any" className="cash-input-field mono" value={cashAmount} onChange={(e) => setCashAmount(e.target.value)} />
               </div>
             )}
 
             <div className="flow-summary">
-              <div className="flow-row"><span>Total Buy Orders:</span><span className="mono" style={{ color: 'var(--teal-accent)' }}>${formatCurrency(summary.totalBuy)}</span></div>
-              <div className="flow-row"><span>Total Sell Orders:</span><span className="mono" style={{ color: 'var(--coral-accent)' }}>${formatCurrency(summary.totalSell)}</span></div>
+              <div className="flow-row"><span>Total Buy Orders:</span><span className="mono" style={{ color: 'var(--teal-accent)' }}>{formatCurrency(summary.totalBuy)}</span></div>
+              <div className="flow-row"><span>Total Sell Orders:</span><span className="mono" style={{ color: 'var(--coral-accent)' }}>{formatCurrency(summary.totalSell)}</span></div>
               <div className="flow-row" style={{ fontWeight: 600, marginTop: '0.5rem', borderTop: '1px solid var(--border)', paddingTop: '0.5rem' }}>
                 <span>{summary.totalBuy >= summary.totalSell ? 'Net Cash Needed:' : 'Net Cash Freed:'}</span>
-                <span className="mono">${formatCurrency(Math.abs(summary.totalBuy - summary.totalSell))}</span>
+                <span className="mono">{formatCurrency(Math.abs(summary.totalBuy - summary.totalSell))}</span>
               </div>
             </div>
 
@@ -327,7 +364,7 @@ const PortfolioRebalancer = () => {
                     <td><span className={`badge badge-${action.type.toLowerCase()}`}>{action.type}</span></td>
                     <td className="mono">{action.suggestedUnits > 0 ? "+" : ""}{action.suggestedUnits.toFixed(6)}</td>
                     <td className="mono" style={{ color: action.type === 'BUY' ? 'var(--teal-accent)' : 'var(--coral-accent)' }}>
-                      {action.type === 'BUY' ? '-' : '+'}${formatCurrency(Math.abs(action.diffDollars))}
+                      {action.type === 'BUY' ? '-' : '+'}{formatCurrency(Math.abs(action.diffDollars))}
                     </td>
                   </tr>
                 ))}
