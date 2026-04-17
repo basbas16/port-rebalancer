@@ -10,7 +10,7 @@ ChartJS.register(ArcElement, Tooltip, Legend);
 
 /**
  * Portfolio Rebalancer
- * Phase 10: Allocation Pie Chart
+ * Phase 11: DCA Planner
  */
 
 // --- Constants & Config ---
@@ -58,12 +58,13 @@ const PortfolioRebalancer = () => {
   const [holdings, setHoldings] = useState(INITIAL_HOLDINGS);
   const [rebalanceMode, setRebalanceMode] = useState("injection");
   const [cashAmount, setCashAmount] = useState(0);
+  const [dcaAmount, setDcaAmount] = useState(0); // Phase 11 state
   const [activeCurrency, setActiveCurrency] = useState(CURRENCIES.USD);
   const [showCharts, setShowCharts] = useState(false);
   const fileInputRef = useRef(null);
 
   // --- Logic (Custom Hook) ---
-  const { enrichedHoldings, rebalanceActions, summary } = usePortfolioMath(holdings, rebalanceMode, cashAmount);
+  const { enrichedHoldings, rebalanceActions, dcaActions, summary } = usePortfolioMath(holdings, rebalanceMode, cashAmount, dcaAmount);
 
   // --- Handlers ---
   const updateHolding = (id, field, value) => {
@@ -89,6 +90,14 @@ const PortfolioRebalancer = () => {
       return rec ? { ...h, units: parseFloat((h.units + rec.suggestedUnits).toFixed(8)) } : h;
     }));
     setCashAmount(0);
+  };
+
+  const executeDca = () => {
+    setHoldings(prev => prev.map(h => {
+      const rec = dcaActions.find(r => r.id === h.id);
+      return rec ? { ...h, units: parseFloat((h.units + rec.suggestedUnits).toFixed(8)) } : h;
+    }));
+    setDcaAmount(0);
   };
 
   const handleCsvImport = (event) => {
@@ -226,6 +235,7 @@ const PortfolioRebalancer = () => {
           />
         </section>
 
+        {/* Holdings Table */}
         <div className="table-container">
           <table>
             <thead>
@@ -261,64 +271,100 @@ const PortfolioRebalancer = () => {
           <button className="btn-add" onClick={addHolding}>+ Add New Holding</button>
         </div>
 
-        <section className="rebalance-section">
-          <aside className="rebalance-controls">
-            <div>
-              <span className="metric-label">Mode</span>
-              <div className="toggle-group">
-                <button className={`toggle-btn ${rebalanceMode === 'injection' ? 'active' : ''}`} onClick={() => setRebalanceMode('injection')}>INJECTION</button>
-                <button className={`toggle-btn ${rebalanceMode === 'sell' ? 'active' : ''}`} onClick={() => setRebalanceMode('sell')}>SELL-ALL</button>
-              </div>
-            </div>
+        {/* Sections Grid: Rebalance & DCA */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem' }}>
+          
+          {/* Rebalance Section */}
+          <section className="rebalance-section" style={{ gridTemplateColumns: '1fr' }}>
+            <div className="metric-card" style={{ padding: '1.5rem' }}>
+              <span className="metric-label" style={{ marginBottom: '1.5rem', display: 'block', fontSize: '0.8rem', fontWeight: 600 }}>Rebalance Planner</span>
+              
+              <div style={{ display: 'flex', gap: '2rem', marginBottom: '1.5rem' }}>
+                <div style={{ flex: 1 }}>
+                  <span className="metric-label">Mode</span>
+                  <div className="toggle-group">
+                    <button className={`toggle-btn ${rebalanceMode === 'injection' ? 'active' : ''}`} onClick={() => setRebalanceMode('injection')}>INJECTION</button>
+                    <button className={`toggle-btn ${rebalanceMode === 'sell' ? 'active' : ''}`} onClick={() => setRebalanceMode('sell')}>SELL-ALL</button>
+                  </div>
+                </div>
 
-            {rebalanceMode === 'injection' && (
-              <div className="cash-input-wrap">
-                <label>Add Cash ({activeCurrency.symbol})</label>
-                <input type="number" step="any" className="cash-input-field mono" value={cashAmount} onChange={e => setCashAmount(e.target.value)} />
-              </div>
-            )}
-
-            <div className="flow-summary">
-              <div className="flow-row"><span>Buys:</span><span className="mono" style={{ color: THEME_COLORS.teal }}>{formatCurrency(summary.totalBuy)}</span></div>
-              <div className="flow-row"><span>Sells:</span><span className="mono" style={{ color: THEME_COLORS.coral }}>{formatCurrency(summary.totalSell)}</span></div>
-              <div className="flow-row" style={{ fontWeight: 600, marginTop: '0.5rem', borderTop: '1px solid var(--border)', paddingTop: '0.5rem' }}>
-                <span>Net:</span>
-                <span className="mono">{formatCurrency(Math.abs(summary.totalBuy - summary.totalSell))}</span>
-              </div>
-            </div>
-
-            <button 
-              className="execute-btn" 
-              disabled={!summary.isTargetValid || rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.000001).length === 0} 
-              onClick={executeRebalance}
-            >
-              EXECUTE
-            </button>
-          </aside>
-
-          <div className="rebalance-table-wrap">
-            <table>
-              <thead>
-                <tr><th>Ticker</th><th>Action</th><th>Units</th><th>Est. Amount</th></tr>
-              </thead>
-              <tbody>
-                {rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.000001).map(action => (
-                  <tr key={action.id}>
-                    <td>{action.ticker}</td>
-                    <td><Badge type={action.type} /></td>
-                    <td className="mono">{action.suggestedUnits > 0 ? "+" : ""}{action.suggestedUnits.toFixed(6)}</td>
-                    <td className="mono" style={{ color: action.type === 'BUY' ? THEME_COLORS.teal : THEME_COLORS.coral }}>
-                      {action.type === 'BUY' ? '-' : '+'}{formatCurrency(Math.abs(action.diffDollars))}
-                    </td>
-                  </tr>
-                ))}
-                {rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.000001).length === 0 && (
-                  <tr><td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '3rem' }}>Balanced.</td></tr>
+                {rebalanceMode === 'injection' && (
+                  <div style={{ flex: 1 }}>
+                    <label className="metric-label">Add Cash ({activeCurrency.symbol})</label>
+                    <input type="number" step="any" className="cash-input-field mono" value={cashAmount} onChange={e => setCashAmount(e.target.value)} />
+                  </div>
                 )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+              </div>
+
+              <div className="rebalance-table-wrap" style={{ marginBottom: '1.5rem' }}>
+                <table style={{ background: 'rgba(0,0,0,0.1)' }}>
+                  <thead>
+                    <tr><th>Ticker</th><th>Action</th><th>Units</th><th>Amount</th></tr>
+                  </thead>
+                  <tbody>
+                    {rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.000001).map(action => (
+                      <tr key={action.id}>
+                        <td>{action.ticker}</td>
+                        <td><Badge type={action.type} /></td>
+                        <td className="mono">{action.suggestedUnits > 0 ? "+" : ""}{action.suggestedUnits.toFixed(6)}</td>
+                        <td className="mono" style={{ color: action.type === 'BUY' ? THEME_COLORS.teal : THEME_COLORS.coral }}>
+                          {formatCurrency(Math.abs(action.diffDollars))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <button className="execute-btn" disabled={!summary.isTargetValid || rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.000001).length === 0} onClick={executeRebalance}>
+                EXECUTE REBALANCE
+              </button>
+            </div>
+          </section>
+
+          {/* DCA Planner Section */}
+          <section className="rebalance-section" style={{ gridTemplateColumns: '1fr' }}>
+            <div className="metric-card" style={{ padding: '1.5rem' }}>
+              <span className="metric-label" style={{ marginBottom: '1.5rem', display: 'block', fontSize: '0.8rem', fontWeight: 600 }}>Monthly DCA Planner</span>
+              
+              <div style={{ marginBottom: '1.5rem' }}>
+                <label className="metric-label">Monthly Investment ({activeCurrency.symbol})</label>
+                <input type="number" step="any" className="cash-input-field mono" value={dcaAmount} onChange={e => setDcaAmount(e.target.value)} placeholder="Enter monthly amount..." />
+              </div>
+
+              <div className="rebalance-table-wrap" style={{ marginBottom: '1.5rem' }}>
+                <table style={{ background: 'rgba(0,0,0,0.1)' }}>
+                  <thead>
+                    <tr><th>Ticker</th><th>Buy Amount</th><th>Units</th><th>New Wt %</th></tr>
+                  </thead>
+                  <tbody>
+                    {dcaActions.filter(a => a.suggestedBuy > 0).map(action => (
+                      <tr key={action.id}>
+                        <td>{action.ticker}</td>
+                        <td className="mono" style={{ color: THEME_COLORS.teal }}>{formatCurrency(action.suggestedBuy)}</td>
+                        <td className="mono">+{action.suggestedUnits.toFixed(6)}</td>
+                        <td className="mono">
+                          {action.projectedWeight.toFixed(2)}%
+                          <div className="allocation-bar-bg" style={{ width: '40px', display: 'inline-block', marginLeft: '8px', verticalAlign: 'middle' }}>
+                            <div className="allocation-bar-fill" style={{ width: `${Math.min(action.projectedWeight, 100)}%` }}></div>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                    {dcaActions.filter(a => a.suggestedBuy > 0).length === 0 && (
+                      <tr><td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>Enter an amount to see allocation.</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <button className="execute-btn" disabled={!summary.isTargetValid || dcaAmount <= 0} onClick={executeDca} style={{ background: 'transparent', border: `1px solid ${THEME_COLORS.teal}`, color: THEME_COLORS.teal }}>
+                APPLY MONTHLY BUY
+              </button>
+            </div>
+          </section>
+
+        </div>
       </main>
     </div>
   );

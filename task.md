@@ -110,12 +110,12 @@
  
 ## Phase 11 · DCA Planner
  
-- [ ] Add a "DCA Planner" section below the rebalance panel
-- [ ] Input: monthly buy amount (in active currency)
-- [ ] Calculate how much of the monthly amount to allocate to each holding to reduce drift
-- [ ] Render allocation breakdown table: Ticker | Suggested buy $ | Suggested units | New weight after buy
-- [ ] Show projected weight % after DCA as a mini bar per row
-- [ ] Warn if monthly amount is too small to meaningfully move any holding
+- [x] Add a "DCA Planner" section below the rebalance panel
+- [x] Input: monthly buy amount (in active currency)
+- [x] Calculate how much of the monthly amount to allocate to each holding to reduce drift
+- [x] Render allocation breakdown table: Ticker | Suggested buy $ | Suggested units | New weight after buy
+- [x] Show projected weight % after DCA as a mini bar per row
+- [x] Warn if monthly amount is too small to meaningfully move any holding
 ---
  
 ## Phase 12 · Save & Load Portfolios

@@ -4,7 +4,7 @@ import { useMemo } from 'react';
  * Custom hook for portfolio rebalancing math.
  * Separates business logic from UI rendering.
  */
-export const usePortfolioMath = (holdings, rebalanceMode, cashAmount) => {
+export const usePortfolioMath = (holdings, rebalanceMode, cashAmount, dcaAmount = 0) => {
   return useMemo(() => {
     // 1. Base Calculations (MV, Cost, P&L)
     const baseCalculations = holdings.map((h) => {
@@ -39,12 +39,12 @@ export const usePortfolioMath = (holdings, rebalanceMode, cashAmount) => {
     });
 
     // 3. Rebalance Logic
-    const newTotalValue = rebalanceMode === "injection" 
+    const newTotalValueRebalance = rebalanceMode === "injection" 
       ? totalPortfolioValue + (parseFloat(cashAmount) || 0)
       : totalPortfolioValue;
 
     const rebalanceActions = enrichedHoldings.map(h => {
-      const targetValue = newTotalValue * (h.targetPct / 100);
+      const targetValue = newTotalValueRebalance * (h.targetPct / 100);
       const diffDollars = targetValue - h.marketValue;
       const suggestedUnits = h.price > 0 ? diffDollars / h.price : 0;
       
@@ -60,9 +60,37 @@ export const usePortfolioMath = (holdings, rebalanceMode, cashAmount) => {
     const totalBuy = rebalanceActions.filter(a => a.type === "BUY").reduce((acc, a) => acc + a.diffDollars, 0);
     const totalSell = rebalanceActions.filter(a => a.type === "SELL").reduce((acc, a) => acc + Math.abs(a.diffDollars), 0);
 
+    // 4. Phase 11: DCA Logic
+    // Logic: Distribute dcaAmount among holdings where drift < 0 (underweight)
+    const underweightHoldings = enrichedHoldings.filter(h => h.drift < 0);
+    const totalDriftGap = underweightHoldings.reduce((acc, h) => acc + Math.abs(h.drift), 0);
+    
+    const dcaActions = enrichedHoldings.map(h => {
+      let suggestedBuy = 0;
+      if (h.drift < 0 && totalDriftGap > 0) {
+        // Allocate proportionally to the size of the drift gap
+        suggestedBuy = (Math.abs(h.drift) / totalDriftGap) * (parseFloat(dcaAmount) || 0);
+      }
+      
+      const suggestedUnits = h.price > 0 ? suggestedBuy / h.price : 0;
+      const newTotalValueDCA = totalPortfolioValue + (parseFloat(dcaAmount) || 0);
+      const projectedWeight = newTotalValueDCA > 0 
+        ? ((h.marketValue + suggestedBuy) / newTotalValueDCA) * 100 
+        : 0;
+
+      return {
+        id: h.id,
+        ticker: h.ticker,
+        suggestedBuy,
+        suggestedUnits,
+        projectedWeight
+      };
+    });
+
     return {
       enrichedHoldings,
       rebalanceActions,
+      dcaActions,
       summary: {
         totalPortfolioValue,
         totalCostBasis,
@@ -75,5 +103,5 @@ export const usePortfolioMath = (holdings, rebalanceMode, cashAmount) => {
         isTargetValid: Math.abs(totalTargetPct - 100) < 0.01,
       },
     };
-  }, [holdings, rebalanceMode, cashAmount]);
+  }, [holdings, rebalanceMode, cashAmount, dcaAmount]);
 };
