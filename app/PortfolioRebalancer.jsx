@@ -1,10 +1,16 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
+import Papa from "papaparse";
+import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js';
+import { Doughnut } from 'react-chartjs-2';
 import "./PortfolioRebalancer.css";
 import { usePortfolioMath } from "./usePortfolioMath";
 
+// Register Chart.js components
+ChartJS.register(ArcElement, Tooltip, Legend);
+
 /**
  * Portfolio Rebalancer
- * Refactored Architecture for Readability & Maintenance
+ * Phase 10: Allocation Pie Chart
  */
 
 // --- Constants & Config ---
@@ -12,6 +18,10 @@ const THEME_COLORS = {
   teal: "#00E5CC",
   coral: "#FF6B6B",
   amber: "#FFB86C",
+  chartPalette: [
+    "#00E5CC", "#FF6B6B", "#FFB86C", "#6B8EFF", "#D46BFF", 
+    "#FF6BD4", "#6BFF8E", "#FFD46B", "#6BE2FF", "#B86BFF"
+  ]
 };
 
 const CURRENCIES = {
@@ -49,6 +59,8 @@ const PortfolioRebalancer = () => {
   const [rebalanceMode, setRebalanceMode] = useState("injection");
   const [cashAmount, setCashAmount] = useState(0);
   const [activeCurrency, setActiveCurrency] = useState(CURRENCIES.USD);
+  const [showCharts, setShowCharts] = useState(false);
+  const fileInputRef = useRef(null);
 
   // --- Logic (Custom Hook) ---
   const { enrichedHoldings, rebalanceActions, summary } = usePortfolioMath(holdings, rebalanceMode, cashAmount);
@@ -79,6 +91,59 @@ const PortfolioRebalancer = () => {
     setCashAmount(0);
   };
 
+  const handleCsvImport = (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete: (results) => {
+        const importedHoldings = results.data.map((row) => {
+          const ticker = row.ticker || row.Ticker || row.symbol || row.Symbol || 'NEW';
+          const units = parseFloat(row.units || row.Units || row.quantity || row.Qty || 0);
+          const price = parseFloat(row.price || row.Price || row.currentPrice || 0);
+          const avgCost = parseFloat(row.avgCost || row.AvgCost || row.costBasis || row.avgPrice || 0);
+          const targetPct = parseFloat(row.targetPct || row.TargetPct || row.target || row.allocation || 0);
+          return { id: Math.random().toString(36).substring(2, 9), ticker, units, price, avgCost, targetPct };
+        }).filter(h => h.ticker !== 'NEW' || h.units !== 0);
+        if (importedHoldings.length > 0) setHoldings(prev => [...prev, ...importedHoldings]);
+        event.target.value = null;
+      }
+    });
+  };
+
+  // --- Chart Helpers ---
+  const getChartData = (isTarget) => {
+    const data = enrichedHoldings.map(h => isTarget ? h.targetPct : h.currentWeight);
+    const labels = enrichedHoldings.map(h => h.ticker);
+    const backgroundColors = enrichedHoldings.map((h, i) => THEME_COLORS.chartPalette[i % THEME_COLORS.chartPalette.length]);
+    const borderColors = enrichedHoldings.map(h => Math.abs(h.drift) > 5 ? THEME_COLORS.coral : 'transparent');
+
+    return {
+      labels,
+      datasets: [{
+        data,
+        backgroundColor: backgroundColors,
+        borderColor: borderColors,
+        borderWidth: 2,
+        hoverOffset: 10
+      }]
+    };
+  };
+
+  const chartOptions = {
+    plugins: {
+      legend: { position: 'bottom', labels: { color: '#8B949E', font: { size: 10 } } },
+      tooltip: {
+        callbacks: {
+          label: (context) => ` ${context.label}: ${context.raw.toFixed(2)}%`
+        }
+      }
+    },
+    cutout: '70%',
+    maintainAspectRatio: false
+  };
+
   // --- Helpers ---
   const formatCurrency = val => new Intl.NumberFormat(activeCurrency.locale, {
     style: 'currency', currency: activeCurrency.code,
@@ -97,16 +162,25 @@ const PortfolioRebalancer = () => {
     <div className="app-container">
       <header className="header-toolbar">
         <h1>Portfolio Rebalancer</h1>
-        <div className="currency-selector">
-          {Object.values(CURRENCIES).map(curr => (
-            <button 
-              key={curr.code} 
-              className={`currency-btn ${activeCurrency.code === curr.code ? 'active' : ''}`}
-              onClick={() => setActiveCurrency(curr)}
-            >
-              {curr.symbol} {curr.code}
-            </button>
-          ))}
+        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+          <button 
+            className={`currency-btn ${showCharts ? 'active' : ''}`}
+            style={{ border: '1px solid var(--border)' }}
+            onClick={() => setShowCharts(!showCharts)}
+          >
+            {showCharts ? 'HIDE CHARTS' : 'VIEW ALLOCATION'}
+          </button>
+          
+          <input type="file" accept=".csv" style={{ display: 'none' }} ref={fileInputRef} onChange={handleCsvImport} />
+          <button className="currency-btn" style={{ border: '1px solid var(--border)' }} onClick={() => fileInputRef.current.click()}>IMPORT CSV</button>
+          
+          <div className="currency-selector">
+            {Object.values(CURRENCIES).map(curr => (
+              <button key={curr.code} className={`currency-btn ${activeCurrency.code === curr.code ? 'active' : ''}`} onClick={() => setActiveCurrency(curr)}>
+                {curr.symbol} {curr.code}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 
@@ -118,7 +192,23 @@ const PortfolioRebalancer = () => {
           </div>
         )}
 
-        {/* 1. Summary Metrics */}
+        {showCharts && (
+          <section className="summary-bar" style={{ height: '350px', marginBottom: '3rem' }}>
+            <div className="metric-card" style={{ gridColumn: 'span 2', display: 'flex', flexDirection: 'column' }}>
+              <span className="metric-label">Current Weight Allocation</span>
+              <div style={{ flex: 1, position: 'relative' }}>
+                <Doughnut data={getChartData(false)} options={chartOptions} />
+              </div>
+            </div>
+            <div className="metric-card" style={{ gridColumn: 'span 2', display: 'flex', flexDirection: 'column' }}>
+              <span className="metric-label">Target Weight Allocation</span>
+              <div style={{ flex: 1, position: 'relative' }}>
+                <Doughnut data={getChartData(true)} options={chartOptions} />
+              </div>
+            </div>
+          </section>
+        )}
+
         <section className="summary-bar">
           <MetricCard label="Total Portfolio Value" value={formatCurrency(summary.totalPortfolioValue)} />
           <MetricCard label="Total Cost Basis" value={formatCurrency(summary.totalCostBasis)} />
@@ -136,7 +226,6 @@ const PortfolioRebalancer = () => {
           />
         </section>
 
-        {/* 2. Holdings Table */}
         <div className="table-container">
           <table>
             <thead>
@@ -172,7 +261,6 @@ const PortfolioRebalancer = () => {
           <button className="btn-add" onClick={addHolding}>+ Add New Holding</button>
         </div>
 
-        {/* 3. Rebalance Section */}
         <section className="rebalance-section">
           <aside className="rebalance-controls">
             <div>
