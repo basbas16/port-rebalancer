@@ -10,7 +10,7 @@ ChartJS.register(ArcElement, Tooltip, Legend);
 
 /**
  * Portfolio Rebalancer
- * Phase 9: Export to CSV
+ * Phase 13: Final Polish & QA
  */
 
 // --- Constants & Config ---
@@ -124,6 +124,14 @@ const PortfolioRebalancer = () => {
     setDcaAmount(0);
   };
 
+  const resetToDefaults = () => {
+    if (confirm("Reset everything to sample data? All unsaved work will be lost.")) {
+      setHoldings(INITIAL_HOLDINGS);
+      setActiveCurrency(CURRENCIES.USD);
+      localStorage.removeItem(DRAFT_KEY);
+    }
+  };
+
   const saveCurrentPortfolio = () => {
     if (!portfolioName.trim()) return;
     const newPortfolio = { id: Date.now().toString(), name: portfolioName, createdAt: new Date().toISOString(), holdings, currency: activeCurrency };
@@ -149,7 +157,7 @@ const PortfolioRebalancer = () => {
     }
   };
 
-  // Phase 9: Export Logic
+  // --- Export/Import Logic ---
   const downloadCsv = (data, filename) => {
     const csv = Papa.unparse(data);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -157,7 +165,6 @@ const PortfolioRebalancer = () => {
     const url = URL.createObjectURL(blob);
     link.setAttribute("href", url);
     link.setAttribute("download", filename);
-    link.style.visibility = 'hidden';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -165,27 +172,17 @@ const PortfolioRebalancer = () => {
 
   const exportHoldings = () => {
     const data = enrichedHoldings.map(h => ({
-      Ticker: h.ticker,
-      Units: h.units,
-      Price: h.price,
-      AvgCost: h.avgCost,
-      MarketValue: h.marketValue.toFixed(2),
-      CostBasis: h.costBasis.toFixed(2),
-      PnlDollars: h.pnl.toFixed(2),
-      PnlPercent: h.pnlPct.toFixed(2) + "%",
-      WeightPercent: h.currentWeight.toFixed(2) + "%",
-      TargetPercent: h.targetPct.toFixed(2) + "%",
-      Drift: h.drift.toFixed(2) + "%"
+      Ticker: h.ticker, Units: h.units, Price: h.price, AvgCost: h.avgCost,
+      MarketValue: h.marketValue.toFixed(2), CostBasis: h.costBasis.toFixed(2),
+      Pnl: h.pnl.toFixed(2), PnlPct: h.pnlPct.toFixed(2) + "%",
+      Weight: h.currentWeight.toFixed(2) + "%", Target: h.targetPct.toFixed(2) + "%", Drift: h.drift.toFixed(2) + "%"
     }));
-    downloadCsv(data, `holdings_${new Date().toISOString().split('T')[0]}.csv`);
+    downloadCsv(data, `portfolio_holdings_${new Date().toISOString().split('T')[0]}.csv`);
   };
 
-  const exportRebalancePlan = () => {
+  const exportPlan = () => {
     const data = rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.000001).map(a => ({
-      Ticker: a.ticker,
-      Action: a.type,
-      Units: a.suggestedUnits.toFixed(6),
-      EstAmount: a.diffDollars.toFixed(2)
+      Ticker: a.ticker, Action: a.type, Units: a.suggestedUnits.toFixed(6), Amount: a.diffDollars.toFixed(2)
     }));
     downloadCsv(data, `rebalance_plan_${new Date().toISOString().split('T')[0]}.csv`);
   };
@@ -194,10 +191,9 @@ const PortfolioRebalancer = () => {
     const file = event.target.files[0];
     if (!file) return;
     Papa.parse(file, {
-      header: true,
-      skipEmptyLines: true,
+      header: true, skipEmptyLines: true,
       complete: (results) => {
-        const importedHoldings = results.data.map((row) => {
+        const imported = results.data.map((row) => {
           const ticker = row.ticker || row.Ticker || row.symbol || row.Symbol || 'NEW';
           const units = parseFloat(row.units || row.Units || row.quantity || row.Qty || 0);
           const price = parseFloat(row.price || row.Price || row.currentPrice || 0);
@@ -205,24 +201,10 @@ const PortfolioRebalancer = () => {
           const targetPct = parseFloat(row.targetPct || row.TargetPct || row.target || row.allocation || 0);
           return { id: Math.random().toString(36).substring(2, 9), ticker, units, price, avgCost, targetPct };
         }).filter(h => h.ticker !== 'NEW' || h.units !== 0);
-        if (importedHoldings.length > 0) setHoldings(prev => [...prev, ...importedHoldings]);
+        if (imported.length > 0) setHoldings(prev => [...prev, ...imported]);
         event.target.value = null;
       }
     });
-  };
-
-  // --- Chart Helpers ---
-  const getChartData = (isTarget) => {
-    const data = enrichedHoldings.map(h => isTarget ? h.targetPct : h.currentWeight);
-    const labels = enrichedHoldings.map(h => h.ticker);
-    const backgroundColors = enrichedHoldings.map((h, i) => THEME_COLORS.chartPalette[i % THEME_COLORS.chartPalette.length]);
-    const borderColors = enrichedHoldings.map(h => Math.abs(h.drift) > 5 ? THEME_COLORS.coral : 'transparent');
-    return { labels, datasets: [{ data, backgroundColor: backgroundColors, borderColor: borderColors, borderWidth: 2, hoverOffset: 10 }] };
-  };
-
-  const chartOptions = {
-    plugins: { legend: { position: 'bottom', labels: { color: '#8B949E', font: { size: 10 } } }, tooltip: { callbacks: { label: (c) => ` ${c.label}: ${c.raw.toFixed(2)}%` } } },
-    cutout: '70%', maintainAspectRatio: false
   };
 
   // --- Helpers ---
@@ -239,26 +221,42 @@ const PortfolioRebalancer = () => {
     return THEME_COLORS.coral;
   };
 
+  const getChartData = (isTarget) => {
+    const data = enrichedHoldings.map(h => isTarget ? h.targetPct : h.currentWeight);
+    const labels = enrichedHoldings.map(h => h.ticker);
+    const bgColors = enrichedHoldings.map((h, i) => THEME_COLORS.chartPalette[i % THEME_COLORS.chartPalette.length]);
+    const borderColors = enrichedHoldings.map(h => Math.abs(h.drift) > 5 ? THEME_COLORS.coral : 'rgba(255,255,255,0.05)');
+    return { labels, datasets: [{ data, backgroundColor: bgColors, borderColor: borderColors, borderWidth: 2, hoverOffset: 10 }] };
+  };
+
   return (
     <div className="app-container">
       <header className="header-toolbar">
         <h1>Portfolio Rebalancer</h1>
-        <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-          <div style={{ display: 'flex', background: 'var(--charcoal-card)', border: '1px solid var(--border)', borderRadius: '6px' }}>
-            <button className="currency-btn" style={{ borderRight: '1px solid var(--border)' }} onClick={exportHoldings}>EXPORT CSV</button>
-            <button className="currency-btn" onClick={exportRebalancePlan}>PLAN ⬇</button>
+        
+        <div className="toolbar-group">
+          <div className="currency-selector">
+            <button className="currency-btn" onClick={exportHoldings} title="Export current holdings">Export</button>
+            <button className="currency-btn" onClick={exportPlan} title="Export rebalance plan" style={{ borderLeft: '1px solid var(--border)' }}>Plan</button>
+            <button className="currency-btn" onClick={() => fileInputRef.current.click()} title="Import holdings from CSV" style={{ borderLeft: '1px solid var(--border)' }}>Import</button>
+            <input type="file" accept=".csv" style={{ display: 'none' }} ref={fileInputRef} onChange={handleCsvImport} />
           </div>
 
-          <button className={`currency-btn ${showPortfolioManager ? 'active' : ''}`} style={{ border: '1px solid var(--border)' }} onClick={() => setShowPortfolioManager(!showPortfolioManager)}>📂 PORTFOLIOS</button>
-          <button className={`currency-btn ${showCharts ? 'active' : ''}`} style={{ border: '1px solid var(--border)' }} onClick={() => setShowCharts(!showCharts)}>📊 ALLOCATION</button>
-          
-          <input type="file" accept=".csv" style={{ display: 'none' }} ref={fileInputRef} onChange={handleCsvImport} />
-          <button className="currency-btn" style={{ border: '1px solid var(--border)' }} onClick={() => fileInputRef.current.click()}>IMPORT CSV</button>
+          <div className="currency-selector">
+            <button className={`currency-btn ${showPortfolioManager ? 'active' : ''}`} onClick={() => setShowPortfolioManager(!showPortfolioManager)}>Portfolios</button>
+            <button className={`currency-btn ${showCharts ? 'active' : ''}`} onClick={() => setShowCharts(!showCharts)} style={{ borderLeft: '1px solid var(--border)' }}>Charts</button>
+            <button className="currency-btn" onClick={resetToDefaults} style={{ borderLeft: '1px solid var(--border)' }} title="Reset to sample data">Reset</button>
+          </div>
           
           <div className="currency-selector">
-            {Object.values(CURRENCIES).map(curr => (
-              <button key={curr.code} className={`currency-btn ${activeCurrency.code === curr.code ? 'active' : ''}`} onClick={() => setActiveCurrency(curr)}>
-                {curr.symbol} {curr.code}
+            {Object.values(CURRENCIES).map((curr, i) => (
+              <button 
+                key={curr.code} 
+                className={`currency-btn ${activeCurrency.code === curr.code ? 'active' : ''}`} 
+                onClick={() => setActiveCurrency(curr)}
+                style={i > 0 ? { borderLeft: '1px solid var(--border)' } : {}}
+              >
+                {curr.code}
               </button>
             ))}
           </div>
@@ -269,32 +267,36 @@ const PortfolioRebalancer = () => {
         {showPortfolioManager && (
           <section className="metric-card" style={{ marginBottom: '2rem' }}>
             <span className="metric-label">Portfolio Manager</span>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: '2rem', marginTop: '1rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 320px', gap: '2rem', marginTop: '1rem' }}>
               <div>
                 <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
                   <input type="text" className="cash-input-field mono" placeholder="New Portfolio Name..." value={portfolioName} onChange={(e) => setPortfolioName(e.target.value)} />
-                  <button className="execute-btn" style={{ width: 'auto', padding: '0 2rem' }} onClick={saveCurrentPortfolio}>SAVE CURRENT</button>
+                  <button className="execute-btn" style={{ width: 'auto', padding: '0 2rem' }} onClick={saveCurrentPortfolio}>Save Strategy</button>
                 </div>
-                <div className="table-container" style={{ margin: 0, maxHeight: '200px' }}>
+                <div className="table-container" style={{ margin: 0, maxHeight: '240px' }}>
                   <table>
-                    <thead><tr><th>Name</th><th>Assets</th><th>Currency</th><th>Date</th><th></th></tr></thead>
+                    <thead><tr><th>Strategy Name</th><th>Assets</th><th>Currency</th><th>Modified</th><th></th></tr></thead>
                     <tbody>
                       {savedPortfolios.map(p => (
                         <tr key={p.id}>
-                          <td><button className="currency-btn" style={{ textAlign: 'left', width: '100%' }} onClick={() => loadPortfolio(p)}>{p.name}</button></td>
+                          <td><button className="currency-btn" style={{ textAlign: 'left', width: '100%', fontSize: '0.85rem' }} onClick={() => loadPortfolio(p)}>{p.name}</button></td>
                           <td className="mono">{p.holdings.length}</td>
                           <td className="mono">{p.currency.code}</td>
                           <td className="mono" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{new Date(p.createdAt).toLocaleDateString()}</td>
-                          <td><button className="btn-delete" onClick={() => deletePortfolio(p.id)}>✕</button></td>
+                          <td style={{ textAlign: 'right' }}><button className="btn-delete" onClick={() => deletePortfolio(p.id)}>✕</button></td>
                         </tr>
                       ))}
+                      {savedPortfolios.length === 0 && (
+                        <tr><td colSpan="5" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>No saved strategies yet.</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
               </div>
-              <div style={{ background: 'rgba(255,255,255,0.03)', padding: '1rem', borderRadius: '4px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                <p>💡 Portfolios are saved to local storage.</p>
-                <p>Auto-save restores your last session on reload.</p>
+              <div style={{ background: 'rgba(255,255,255,0.02)', padding: '1.25rem', borderRadius: '4px', fontSize: '0.8rem', color: 'var(--text-muted)', lineHeight: '1.6' }}>
+                <p style={{ marginTop: 0 }}><strong>Local Storage Persistence:</strong> Strategies are stored locally in your browser.</p>
+                <p><strong>Auto-Save:</strong> Your active session is automatically cached as a draft.</p>
+                <p><strong>Safe Loading:</strong> Loading a strategy will replace your current active draft.</p>
               </div>
             </div>
           </section>
@@ -303,34 +305,34 @@ const PortfolioRebalancer = () => {
         {!summary.isTargetValid && (
           <div className="warning-banner">
             <span>⚠️</span>
-            <span>Target allocation sum is {summary.totalTargetPct.toFixed(2)}%. Must be 100% to rebalance.</span>
+            <span>Allocation sum is {summary.totalTargetPct.toFixed(2)}%. Rebalancing and DCA are disabled until total equals 100%.</span>
           </div>
         )}
 
         {showCharts && (
-          <section className="summary-bar" style={{ height: '350px', marginBottom: '3rem' }}>
+          <section className="summary-bar" style={{ height: '320px', marginBottom: '2.5rem' }}>
             <div className="metric-card" style={{ gridColumn: 'span 2', display: 'flex', flexDirection: 'column' }}>
-              <span className="metric-label">Current Weight Allocation</span>
-              <div style={{ flex: 1, position: 'relative' }}><Doughnut data={getChartData(false)} options={chartOptions} /></div>
+              <span className="metric-label">Actual Allocation</span>
+              <div style={{ flex: 1, position: 'relative' }}><Doughnut data={getChartData(false)} options={{ cutout: '70%', maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#8B949E', boxWidth: 10 } } } }} /></div>
             </div>
             <div className="metric-card" style={{ gridColumn: 'span 2', display: 'flex', flexDirection: 'column' }}>
-              <span className="metric-label">Target Weight Allocation</span>
-              <div style={{ flex: 1, position: 'relative' }}><Doughnut data={getChartData(true)} options={chartOptions} /></div>
+              <span className="metric-label">Target Allocation</span>
+              <div style={{ flex: 1, position: 'relative' }}><Doughnut data={getChartData(true)} options={{ cutout: '70%', maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#8B949E', boxWidth: 10 } } } }} /></div>
             </div>
           </section>
         )}
 
         <section className="summary-bar">
-          <MetricCard label="Total Portfolio Value" value={formatCurrency(summary.totalPortfolioValue)} />
-          <MetricCard label="Total Cost Basis" value={formatCurrency(summary.totalCostBasis)} />
+          <MetricCard label="Net Worth" value={formatCurrency(summary.totalPortfolioValue)} />
+          <MetricCard label="Cost Basis" value={formatCurrency(summary.totalCostBasis)} />
           <MetricCard 
-            label="Unrealized P&L" 
+            label="Profit / Loss" 
             value={`${summary.totalPnL >= 0 ? "+" : ""}${formatCurrency(Math.abs(summary.totalPnL))}`}
             subValue={`${summary.totalPnLPct.toFixed(2)}%`}
             subColor={summary.totalPnL >= 0 ? THEME_COLORS.teal : THEME_COLORS.coral}
           />
           <MetricCard 
-            label="Largest Drift" 
+            label="Max Drift" 
             value={summary.largestDrift.ticker}
             subValue={`${summary.largestDrift.value > 0 ? "+" : ""}${summary.largestDrift.value.toFixed(2)}%`}
             subColor={getDriftColor(summary.largestDrift.value)}
@@ -339,7 +341,7 @@ const PortfolioRebalancer = () => {
 
         <div className="table-container">
           <table>
-            <thead><tr><th>Ticker</th><th>Units</th><th>Price</th><th>Avg Cost</th><th>MV</th><th>Basis</th><th>P&L</th><th>%</th><th>Wt %</th><th className="target-cell">Target %</th><th>Drift</th><th>Action</th><th></th></tr></thead>
+            <thead><tr><th>Ticker</th><th>Units</th><th>Price</th><th>Avg Cost</th><th>Value</th><th>Basis</th><th>P&L</th><th>%</th><th>Wt %</th><th className="target-cell">Target %</th><th>Drift</th><th>Action</th><th></th></tr></thead>
             <tbody>
               {enrichedHoldings.map(h => (
                 <tr key={h.id}>
@@ -350,7 +352,7 @@ const PortfolioRebalancer = () => {
                   <td className="mono">{formatCurrency(h.marketValue)}</td>
                   <td className="mono">{formatCurrency(h.costBasis)}</td>
                   <td className="mono" style={{ color: h.pnl >= 0 ? THEME_COLORS.teal : THEME_COLORS.coral }}>{h.pnl >= 0 ? "+" : ""}{formatCurrency(Math.abs(h.pnl))}</td>
-                  <td className="mono">{h.pnlPct.toFixed(2)}%</td>
+                  <td className="mono" style={{ color: h.pnl >= 0 ? THEME_COLORS.teal : THEME_COLORS.coral }}>{h.pnlPct.toFixed(2)}%</td>
                   <td className="mono">{h.currentWeight.toFixed(2)}%</td>
                   <td className="editable-cell target-cell mono">
                     <input type="number" step="any" value={h.targetPct} onChange={e => updateHolding(h.id, "targetPct", e.target.value)} />
@@ -363,14 +365,14 @@ const PortfolioRebalancer = () => {
               ))}
             </tbody>
           </table>
-          <button className="btn-add" onClick={addHolding}>+ Add New Holding</button>
+          <button className="btn-add" onClick={addHolding}>+ ADD ASSET</button>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem' }}>
-          <section className="rebalance-section" style={{ gridTemplateColumns: '1fr' }}>
+          <section className="rebalance-section">
             <div className="metric-card" style={{ padding: '1.5rem' }}>
-              <span className="metric-label" style={{ marginBottom: '1.5rem', display: 'block', fontSize: '0.8rem', fontWeight: 600 }}>Rebalance Planner</span>
-              <div style={{ display: 'flex', gap: '2rem', marginBottom: '1.5rem' }}>
+              <span className="metric-label" style={{ marginBottom: '1.25rem' }}>Rebalance Planner</span>
+              <div style={{ display: 'flex', gap: '1.5rem', marginBottom: '1.5rem' }}>
                 <div style={{ flex: 1 }}>
                   <span className="metric-label">Mode</span>
                   <div className="toggle-group">
@@ -380,13 +382,13 @@ const PortfolioRebalancer = () => {
                 </div>
                 {rebalanceMode === 'injection' && (
                   <div style={{ flex: 1 }}>
-                    <label className="metric-label">Add Cash ({activeCurrency.symbol})</label>
+                    <label className="metric-label">Cash ({activeCurrency.symbol})</label>
                     <input type="number" step="any" className="cash-input-field mono" value={cashAmount} onChange={e => setCashAmount(e.target.value)} />
                   </div>
                 )}
               </div>
               <div className="rebalance-table-wrap" style={{ marginBottom: '1.5rem' }}>
-                <table style={{ background: 'rgba(0,0,0,0.1)' }}>
+                <table style={{ background: 'transparent' }}>
                   <thead><tr><th>Ticker</th><th>Action</th><th>Units</th><th>Amount</th></tr></thead>
                   <tbody>
                     {rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.000001).map(action => (
@@ -397,23 +399,26 @@ const PortfolioRebalancer = () => {
                         <td className="mono" style={{ color: action.type === 'BUY' ? THEME_COLORS.teal : THEME_COLORS.coral }}>{formatCurrency(Math.abs(action.diffDollars))}</td>
                       </tr>
                     ))}
+                    {rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.000001).length === 0 && (
+                      <tr><td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '3rem' }}>Portfolio is balanced.</td></tr>
+                    )}
                   </tbody>
                 </table>
               </div>
-              <button className="execute-btn" disabled={!summary.isTargetValid || rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.000001).length === 0} onClick={executeRebalance}>EXECUTE REBALANCE</button>
+              <button className="execute-btn" disabled={!summary.isTargetValid || rebalanceActions.filter(a => Math.abs(a.suggestedUnits) > 0.000001).length === 0} onClick={executeRebalance}>EXECUTE PLAN</button>
             </div>
           </section>
 
-          <section className="rebalance-section" style={{ gridTemplateColumns: '1fr' }}>
+          <section className="rebalance-section">
             <div className="metric-card" style={{ padding: '1.5rem' }}>
-              <span className="metric-label" style={{ marginBottom: '1.5rem', display: 'block', fontSize: '0.8rem', fontWeight: 600 }}>Monthly DCA Planner</span>
+              <span className="metric-label" style={{ marginBottom: '1.25rem' }}>DCA Planner</span>
               <div style={{ marginBottom: '1.5rem' }}>
                 <label className="metric-label">Monthly Investment ({activeCurrency.symbol})</label>
-                <input type="number" step="any" className="cash-input-field mono" value={dcaAmount} onChange={e => setDcaAmount(e.target.value)} placeholder="Enter monthly amount..." />
+                <input type="number" step="any" className="cash-input-field mono" value={dcaAmount} onChange={e => setDcaAmount(e.target.value)} placeholder="0.00" />
               </div>
               <div className="rebalance-table-wrap" style={{ marginBottom: '1.5rem' }}>
-                <table style={{ background: 'rgba(0,0,0,0.1)' }}>
-                  <thead><tr><th>Ticker</th><th>Buy Amount</th><th>Units</th><th>New Wt %</th></tr></thead>
+                <table style={{ background: 'transparent' }}>
+                  <thead><tr><th>Ticker</th><th>Allocation</th><th>Units</th><th>Proj. Wt</th></tr></thead>
                   <tbody>
                     {dcaActions.filter(a => a.suggestedBuy > 0).map(action => (
                       <tr key={action.id}>
@@ -423,10 +428,13 @@ const PortfolioRebalancer = () => {
                         <td className="mono">{action.projectedWeight.toFixed(2)}%<div className="allocation-bar-bg" style={{ width: '40px', display: 'inline-block', marginLeft: '8px', verticalAlign: 'middle' }}><div className="allocation-bar-fill" style={{ width: `${Math.min(action.projectedWeight, 100)}%` }}></div></div></td>
                       </tr>
                     ))}
+                    {dcaActions.filter(a => a.suggestedBuy > 0).length === 0 && (
+                      <tr><td colSpan="4" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '3rem' }}>Enter recurring amount.</td></tr>
+                    )}
                   </tbody>
                 </table>
               </div>
-              <button className="execute-btn" disabled={!summary.isTargetValid || dcaAmount <= 0} onClick={executeDca} style={{ background: 'transparent', border: `1px solid ${THEME_COLORS.teal}`, color: THEME_COLORS.teal }}>APPLY MONTHLY BUY</button>
+              <button className="execute-btn" disabled={!summary.isTargetValid || dcaAmount <= 0} onClick={executeDca} style={{ background: 'transparent', border: `1px solid ${THEME_COLORS.teal}`, color: THEME_COLORS.teal }}>APPLY RECURRING</button>
             </div>
           </section>
         </div>

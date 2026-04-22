@@ -130,11 +130,11 @@
  
 ## Phase 13 · Polish & QA
  
-- [ ] All numbers through `toFixed` / `toLocaleString` — no float artifacts
-- [ ] Recalculate everything on every input change (no stale state)
-- [ ] Ensure dark navy theme is consistent across table, cards, panel
-- [ ] Test edge case: single holding, target = 100%
-- [ ] Test edge case: units = 0 (new holding, price entered)
+- [x] All numbers through `toFixed` / `toLocaleString` — no float artifacts
+- [x] Recalculate everything on every input change (no stale state)
+- [x] Ensure dark navy theme is consistent across table, cards, panel
+- [x] Test edge case: single holding, target = 100%
+- [x] Test edge case: units = 0 (new holding, price entered)
 ---
  
 ## Tag Legend
