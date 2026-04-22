@@ -92,10 +92,10 @@
  
 ## Phase 9 · Export to CSV
  
-- [ ] Add an "Export" button that triggers a CSV download of current holdings
-- [ ] Include all derived columns in export: market value, cost basis, P&L $, P&L %, current %, drift
-- [ ] Add a second export option: rebalance plan (ticker, action, suggested units, est. cost)
-- [ ] Use `Blob` + `URL.createObjectURL` for client-side file download (no server needed)
+- [x] Add an "Export" button that triggers a CSV download of current holdings
+- [x] Include all derived columns in export: market value, cost basis, P&L $, P&L %, current %, drift
+- [x] Add a second export option: rebalance plan (ticker, action, suggested units, est. cost)
+- [x] Use `Blob` + `URL.createObjectURL` for client-side file download (no server needed)
 ---
  
 ## Phase 10 · Allocation Pie Chart
