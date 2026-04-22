@@ -120,12 +120,12 @@
  
 ## Phase 12 · Save & Load Portfolios
  
-- [ ] Define portfolio schema: `{ id, name, createdAt, holdings, currency }`
-- [ ] Save current portfolio to `localStorage` under a user-given name
-- [ ] List saved portfolios in a sidebar or dropdown — show name, holding count, total value
-- [ ] Load a saved portfolio — replace current holdings and currency state
-- [ ] Delete a saved portfolio with confirmation prompt
-- [ ] Auto-save current session to a `_draft` key on every change (restore on reload)
+- [x] Define portfolio schema: `{ id, name, createdAt, holdings, currency }`
+- [x] Save current portfolio to `localStorage` under a user-given name
+- [x] List saved portfolios in a sidebar or dropdown — show name, holding count, total value
+- [x] Load a saved portfolio — replace current holdings and currency state
+- [x] Delete a saved portfolio with confirmation prompt
+- [x] Auto-save current session to a `_draft` key on every change (restore on reload)
 ---
  
 ## Phase 13 · Polish & QA

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import Papa from "papaparse";
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js';
 import { Doughnut } from 'react-chartjs-2';
@@ -10,7 +10,7 @@ ChartJS.register(ArcElement, Tooltip, Legend);
 
 /**
  * Portfolio Rebalancer
- * Phase 11: DCA Planner
+ * Phase 12: Save & Load Portfolios
  */
 
 // --- Constants & Config ---
@@ -39,6 +39,9 @@ const INITIAL_HOLDINGS = [
   { id: "5", ticker: "CASH", units: 10000, price: 1.0, avgCost: 1.0, targetPct: 10 },
 ];
 
+const STORAGE_KEY = "zenyatta_portfolios";
+const DRAFT_KEY = "zenyatta_draft";
+
 // --- Sub-components ---
 
 const MetricCard = ({ label, value, subValue, subColor }) => (
@@ -55,16 +58,38 @@ const Badge = ({ type, text }) => (
 
 const PortfolioRebalancer = () => {
   // --- State ---
-  const [holdings, setHoldings] = useState(INITIAL_HOLDINGS);
+  const [holdings, setHoldings] = useState(() => {
+    const draft = localStorage.getItem(DRAFT_KEY);
+    return draft ? JSON.parse(draft).holdings : INITIAL_HOLDINGS;
+  });
+  
+  const [activeCurrency, setActiveCurrency] = useState(() => {
+    const draft = localStorage.getItem(DRAFT_KEY);
+    return draft ? JSON.parse(draft).currency : CURRENCIES.USD;
+  });
+
+  const [savedPortfolios, setSavedPortfolios] = useState(() => {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    return saved ? JSON.parse(saved) : [];
+  });
+
+  const [portfolioName, setPortfolioName] = useState("");
   const [rebalanceMode, setRebalanceMode] = useState("injection");
   const [cashAmount, setCashAmount] = useState(0);
-  const [dcaAmount, setDcaAmount] = useState(0); // Phase 11 state
-  const [activeCurrency, setActiveCurrency] = useState(CURRENCIES.USD);
+  const [dcaAmount, setDcaAmount] = useState(0);
   const [showCharts, setShowCharts] = useState(false);
+  const [showPortfolioManager, setShowPortfolioManager] = useState(false);
+  
   const fileInputRef = useRef(null);
 
   // --- Logic (Custom Hook) ---
   const { enrichedHoldings, rebalanceActions, dcaActions, summary } = usePortfolioMath(holdings, rebalanceMode, cashAmount, dcaAmount);
+
+  // --- Effects ---
+  // Auto-save draft
+  useEffect(() => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ holdings, currency: activeCurrency }));
+  }, [holdings, activeCurrency]);
 
   // --- Handlers ---
   const updateHolding = (id, field, value) => {
@@ -98,6 +123,41 @@ const PortfolioRebalancer = () => {
       return rec ? { ...h, units: parseFloat((h.units + rec.suggestedUnits).toFixed(8)) } : h;
     }));
     setDcaAmount(0);
+  };
+
+  // Phase 12: Save/Load Handlers
+  const saveCurrentPortfolio = () => {
+    if (!portfolioName.trim()) {
+      alert("Please enter a name for the portfolio.");
+      return;
+    }
+    const newPortfolio = {
+      id: Date.now().toString(),
+      name: portfolioName,
+      createdAt: new Date().toISOString(),
+      holdings,
+      currency: activeCurrency
+    };
+    const updated = [...savedPortfolios.filter(p => p.name !== portfolioName), newPortfolio];
+    setSavedPortfolios(updated);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    setPortfolioName("");
+  };
+
+  const loadPortfolio = (portfolio) => {
+    if (confirm(`Load "${portfolio.name}"? Current unsaved changes will be lost.`)) {
+      setHoldings(portfolio.holdings);
+      setActiveCurrency(portfolio.currency);
+      setShowPortfolioManager(false);
+    }
+  };
+
+  const deletePortfolio = (id) => {
+    if (confirm("Are you sure you want to delete this portfolio?")) {
+      const updated = savedPortfolios.filter(p => p.id !== id);
+      setSavedPortfolios(updated);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    }
   };
 
   const handleCsvImport = (event) => {
@@ -173,11 +233,19 @@ const PortfolioRebalancer = () => {
         <h1>Portfolio Rebalancer</h1>
         <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
           <button 
+            className={`currency-btn ${showPortfolioManager ? 'active' : ''}`}
+            style={{ border: '1px solid var(--border)' }}
+            onClick={() => setShowPortfolioManager(!showPortfolioManager)}
+          >
+            📂 PORTFOLIOS
+          </button>
+          
+          <button 
             className={`currency-btn ${showCharts ? 'active' : ''}`}
             style={{ border: '1px solid var(--border)' }}
             onClick={() => setShowCharts(!showCharts)}
           >
-            {showCharts ? 'HIDE CHARTS' : 'VIEW ALLOCATION'}
+            📊 ALLOCATION
           </button>
           
           <input type="file" accept=".csv" style={{ display: 'none' }} ref={fileInputRef} onChange={handleCsvImport} />
@@ -194,6 +262,54 @@ const PortfolioRebalancer = () => {
       </header>
 
       <main>
+        {showPortfolioManager && (
+          <section className="metric-card" style={{ marginBottom: '2rem', animation: 'fadeIn 0.2s' }}>
+            <span className="metric-label">Portfolio Manager</span>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: '2rem', marginTop: '1rem' }}>
+              <div>
+                <div style={{ display: 'flex', gap: '1rem', marginBottom: '1.5rem' }}>
+                  <input 
+                    type="text" 
+                    className="cash-input-field mono" 
+                    placeholder="New Portfolio Name..." 
+                    value={portfolioName}
+                    onChange={(e) => setPortfolioName(e.target.value)}
+                  />
+                  <button className="execute-btn" style={{ width: 'auto', padding: '0 2rem' }} onClick={saveCurrentPortfolio}>
+                    SAVE CURRENT
+                  </button>
+                </div>
+                
+                <div className="table-container" style={{ margin: 0, maxHeight: '200px' }}>
+                  <table>
+                    <thead>
+                      <tr><th>Name</th><th>Assets</th><th>Currency</th><th>Date</th><th></th></tr>
+                    </thead>
+                    <tbody>
+                      {savedPortfolios.map(p => (
+                        <tr key={p.id}>
+                          <td><button className="currency-btn" style={{ textAlign: 'left', width: '100%' }} onClick={() => loadPortfolio(p)}>{p.name}</button></td>
+                          <td className="mono">{p.holdings.length}</td>
+                          <td className="mono">{p.currency.code}</td>
+                          <td className="mono" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{new Date(p.createdAt).toLocaleDateString()}</td>
+                          <td><button className="btn-delete" onClick={() => deletePortfolio(p.id)}>✕</button></td>
+                        </tr>
+                      ))}
+                      {savedPortfolios.length === 0 && (
+                        <tr><td colSpan="5" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>No saved portfolios found.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div style={{ background: 'rgba(255,255,255,0.03)', padding: '1rem', borderRadius: '4px', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                <p>💡 Portfolios are saved to your browser's local storage. Clearing your browser data will remove them.</p>
+                <p>Auto-save is enabled: your last session will restore automatically on reload.</p>
+              </div>
+            </div>
+          </section>
+        )}
+
         {!summary.isTargetValid && (
           <div className="warning-banner">
             <span>⚠️</span>
